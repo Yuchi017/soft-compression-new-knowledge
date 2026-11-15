@@ -1,0 +1,46 @@
+#!/bin/bash
+# 2026-11-12: the 2026 real knowledge-update set (Update; scripts/update_collect.py -> update_passages.py ->
+# gen_update.py -> build_update.py). (1) closed-book filter on the pool (Qwen, Llama) and final build; (2) every system
+# of tab:main2 with its recipe (PISCO lr 3e-2 K=10; xRAG lr 3 K=20; ours K=10, D with the original generator);
+# (3) Swap-trained vs Wiki-only models at the same step (our branch; PISCO continued training) -- does training on
+# synthetic substitutions transfer to real updates? Named pipeline_top5_ours.sh.* so the interference test and the
+# grid keep waiting; runs after the top-5 run, the Swap checks and the Fresh trunk. Log: logs/update_eval.log
+cd "$(dirname "$0")/.."
+export CUDA_VISIBLE_DEVICES=1 HF_HUB_OFFLINE=1 PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+PYC=${PY_PISCO:-python}; PYT=${PY_TRAIN:-python}
+D=data/processed; W=$D/update_test.jsonl; G=$D/pisco_gold_update.jsonl
+log() { echo "[$(date '+%F %T')] $*"; }
+sleep 200
+while pgrep -f "^bash scripts/(pipeline_top5_ours.sh(\.nqorg|\.swapcheck|\.freshtrunk|\.more|\.bergen5)?|run_interference.sh)$" >/dev/null; do sleep 60; done
+QW=ckpt/Qwen3.5-4B_Qwen3.5-4B; LL=ckpt/Llama-3.2-3B-Instruct_Llama-3.2-3B-Instruct
+log "closed-book filter"
+[ -f $QW/closed_book/qa_eval/update_pool.summary.json ] || $PYT scripts/closed_book.py --backbone Qwen/Qwen3.5-4B --data data/update/pool.jsonl --name update_pool 2>&1 | grep -v Warning | tail -1
+[ -f $LL/closed_book/qa_eval/update_pool.summary.json ] || $PYT scripts/closed_book.py --backbone unsloth/Llama-3.2-3B-Instruct --data data/update/pool.jsonl --name update_pool 2>&1 | grep -v Warning | tail -1
+$PYT scripts/build_update.py --stage final 2>&1 | grep -v Warning | tail -1
+pisco() {  # name [extra]
+  [ -f results/pisco_gold/$1.summary.json ] || $PYC scripts/pisco_webqa5.py --data $G --steps 10 --snap 5 --lr 3e-2 \
+    --batch_size 16 --check 0 --out_dir results/pisco_gold --name $1 "${@:2}" 2>&1 | grep --line-buffered -v -i -E "warn|embeddings|Loading|adapter|nb parameters" | tail -3
+}
+log "PISCO"; pisco update_lr3e-2_k10
+log "PISCO continued training (Swap mix / PISCO data only)"
+pisco update_swapmix_final_lr3e-2_k10 --no_text --lora ckpt/pisco-mistral_cont/swap_mix/final/lora.pt
+pisco update_piscoonly_final_lr3e-2_k10 --no_text --lora ckpt/pisco-mistral_cont/pisco_only/final/lora.pt
+log "xRAG"
+[ -f results/xrag_gold/update_lr3_k20.summary.json ] || $PYT scripts/xrag_eval.py --data $G --steps 20 --lr 3 \
+  --out_dir results/xrag_gold --name update_lr3_k20 2>&1 | grep --line-buffered -v -i warn | tail -3
+ours() {  # ckpt [--original_generator]
+  [ -f $1/qa_eval/update.summary.json ] || $PYT scripts/qa_eval.py --ckpt $1 --name update --data $W 2>&1 | grep -v Warning | tail -1
+  [ -f $1/refined_k10/update/meta.json ] || $PYT scripts/refine_dump.py --ckpt $1 --data $W --steps 10 --batch_size 16 \
+    --shard_size 1008 --check 0 $2 --out $1/refined_k10/update 2>&1 | grep -E "Error|Traceback"
+  [ -f $1/qa_eval/update_refk10.summary.json ] || $PYT scripts/qa_eval.py --ckpt $1 --name update_refk10 --data $W --mem_dir $1/refined_k10/update 2>&1 | grep -v Warning | tail -1
+}
+for spec in "$QW Qwen/Qwen3.5-4B" "$LL unsloth/Llama-3.2-3B-Instruct"; do
+  read M B <<< "$spec"
+  log "$M raw / closed-book"
+  [ -f $M/uncompressed/qa_eval/update.summary.json ] || $PYT scripts/qa_eval.py --ckpt $M/uncompressed --uncompressed $B --name update --data $W 2>&1 | grep -v Warning | tail -1
+  [ -f $M/closed_book/qa_eval/update.summary.json ] || $PYT scripts/closed_book.py --backbone $B --data $W --name update 2>&1 | grep -v Warning | tail -1
+  log "$M ICAE-like"; ours $M/qa_B_distill_from1400/final
+  log "$M PISCO-like"; ours $M/qa_D_distill_from1400/final --original_generator
+done
+for run in branch700_swap_D/final qa_D_wikimore/final; do log "$run"; ours $QW/$run --original_generator; done
+log "update done"

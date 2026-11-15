@@ -1,0 +1,20 @@
+#!/bin/bash
+# 2026-11-12: does Swap training erase familiar facts? For the Swap-trained branch (branch700_swap_D) vs the Wiki-only
+# trunk at the same step (qa_D_wikimore/final): (1) Swap-Org, the original true passages; (2) the true (original) answer
+# from an empty passage (reader's own memory; data/processed/swap2_closed_true.jsonl: context "", gold = org answers).
+# Named pipeline_top5_ours.sh.* so that the interference test and the grid keep waiting for it. Runs after the top-5 run.
+cd "$(dirname "$0")/.."
+export CUDA_VISIBLE_DEVICES=1 HF_HUB_OFFLINE=1 PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+PY=${PY_TRAIN:-python}
+M=ckpt/Qwen3.5-4B_Qwen3.5-4B; D=data/processed
+log() { echo "[$(date '+%F %T')] $*"; }
+sleep 120
+while pgrep -f "^bash scripts/pipeline_top5_ours.sh$|^bash scripts/pipeline_top5_ours.sh.nqorg" >/dev/null; do sleep 60; done
+for run in branch700_swap_D/final qa_D_wikimore/final; do
+  Q=$M/$run
+  log "$run swap2_org"
+  [ -f $Q/qa_eval/swap2_org.summary.json ] || $PY scripts/qa_eval.py --ckpt $Q --name swap2_org --data $D/qca_swap_v2_test1000.jsonl --field org_context 2>&1 | grep -v Warning | tail -1
+  log "$run closed (true answer, empty passage)"
+  [ -f $Q/qa_eval/swap2_closed_true.summary.json ] || $PY scripts/qa_eval.py --ckpt $Q --name swap2_closed_true --data $D/swap2_closed_true.jsonl 2>&1 | grep -v Warning | tail -1
+done
+log "swapcheck done"

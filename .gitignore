@@ -1,0 +1,7 @@
+__pycache__/
+ckpt/
+logs/
+results/
+data/*
+!data/newinfo_testsets.zip
+!data/README.md

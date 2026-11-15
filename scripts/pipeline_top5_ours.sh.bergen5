@@ -1,0 +1,34 @@
+#!/bin/bash
+# 2026-11-12: familiar data with five retrieved passages for our models: PISCO's 1,000 NQ and HotpotQA (KILT dev)
+# questions with BERGEN's top-5 passages (scripts/build_bergen5.py; `clean` marks our decontaminated subset). Raw
+# (all five passages in the prompt) and closed-book per backbone; ICAE-like and PISCO-like (one-passage models),
+# compressed and refined per passage; raw / closed-book scored against every gold answer (--all_answers), as
+# qa_eval_multi.py does; (K=10, lr 1e-2; PISCO-like through the original generator). Runs after
+# scripts/pipeline_top5_ours.sh.more; the interference test and the grid keep waiting. Log: logs/bergen5.log
+cd "$(dirname "$0")/.."
+export CUDA_VISIBLE_DEVICES=1 HF_HUB_OFFLINE=1 PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+PY=${PY_TRAIN:-python}
+D=data/processed
+log() { echo "[$(date '+%F %T')] $*"; }
+sleep 900   # rebuilding the data (scripts/build_bergen5.py, 128-token passages) before the first check
+while pgrep -f "^bash scripts/(pipeline_top5_ours.sh(\.nqorg|\.swapcheck|\.freshtrunk|\.more)?|run_interference.sh)$" >/dev/null; do sleep 60; done
+for spec in "ckpt/Qwen3.5-4B_Qwen3.5-4B Qwen/Qwen3.5-4B" "ckpt/Llama-3.2-3B-Instruct_Llama-3.2-3B-Instruct unsloth/Llama-3.2-3B-Instruct"; do
+  read M B <<< "$spec"
+  for ds in nq hotpotqa; do
+    s=bergen5_$ds; name=${ds}_top5
+    log "$M raw / closed-book $ds"
+    [ -f $M/uncompressed/qa_eval/$name.summary.json ] || $PY scripts/qa_eval.py --ckpt $M/uncompressed --uncompressed $B \
+      --multi_doc --all_answers --name $name --data $D/$s.jsonl --batch_size 8 2>&1 | grep -v Warning | tail -1
+    [ -f $M/closed_book/qa_eval/$name.summary.json ] || $PY scripts/closed_book.py --backbone $B --all_answers --data $D/$s.jsonl --name $name 2>&1 | grep -v Warning | tail -1
+    for S in B D; do
+      F=$M/qa_${S}_distill_from1400/final; ext=""; [ $S = D ] && ext=--original_generator
+      log "$F $name"
+      [ -f $F/qa_eval/$name.summary.json ] || $PY scripts/qa_eval_multi.py --ckpt $F --data $D/$s.jsonl --name $name 2>&1 | grep -E "questions|Error|Traceback" | tail -2
+      mem=$F/refined_k10_passages/$s
+      [ -f $mem/meta.json ] || $PY scripts/refine_dump.py --ckpt $F --data $D/passages_$s.jsonl --steps 10 --lr 1e-2 --batch_size 16 \
+          --shard_size 1008 --check 0 $ext --out $mem 2>&1 | grep -E "Error|Traceback"
+      [ -f $F/qa_eval/${name}_refk10.summary.json ] || $PY scripts/qa_eval_multi.py --ckpt $F --data $D/$s.jsonl --name ${name}_refk10 --mem_dir $mem 2>&1 | grep -E "questions|Error|Traceback" | tail -2
+    done
+  done
+done
+log "bergen5 done"

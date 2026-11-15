@@ -1,0 +1,20 @@
+#!/bin/bash
+# 2026-11-12: Fresh along the Wiki-only trunk (Figure 2): compressed and refined (K=10, lr 1e-2, original generator)
+# at every trunk checkpoint that lacks it. Named pipeline_top5_ours.sh.* so the interference test and the grid keep
+# waiting; runs after the top-5 run and the Swap checks. Log: logs/freshtrunk.log
+cd "$(dirname "$0")/.."
+export CUDA_VISIBLE_DEVICES=1 HF_HUB_OFFLINE=1 PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+PY=${PY_TRAIN:-python}
+M=ckpt/Qwen3.5-4B_Qwen3.5-4B; DATA=data/processed/fresh_test1000.jsonl
+log() { echo "[$(date '+%F %T')] $*"; }
+sleep 150
+while pgrep -f "^bash scripts/pipeline_top5_ours.sh$|^bash scripts/pipeline_top5_ours.sh.nqorg|^bash scripts/pipeline_top5_ours.sh.swapcheck" >/dev/null; do sleep 60; done
+for d in qa_D_distill_from1400/step-70 qa_D_distill_from1400/step-210 qa_D_wikimore/step-350 qa_D_wikimore/step-700 qa_D_wikimore/step-1050; do
+  Q=$M/$d; log "$d"
+  [ -f $Q/qa_eval/fresh1000.summary.json ] || $PY scripts/qa_eval.py --ckpt $Q --name fresh1000 --data $DATA 2>&1 | grep -v Warning | tail -1
+  mem=$Q/refined_k10/fresh1000
+  [ -f $mem/meta.json ] || $PY scripts/refine_dump.py --ckpt $Q --data $DATA --steps 10 --batch_size 16 --shard_size 1008 \
+      --check 0 --original_generator --out $mem 2>&1 | grep -E "Error|Traceback"
+  [ -f $Q/qa_eval/fresh1000_refk10.summary.json ] || $PY scripts/qa_eval.py --ckpt $Q --name fresh1000_refk10 --data $DATA --mem_dir $mem 2>&1 | grep -v Warning | tail -1
+done
+log "freshtrunk done"

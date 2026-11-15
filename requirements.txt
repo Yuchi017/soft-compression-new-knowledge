@@ -1,0 +1,21 @@
+# main environment (training, refinement, evaluation of our models), Python 3.11
+torch==2.8.0
+transformers==5.17.0
+peft==0.21.2
+datasets==5.0.1
+accelerate==1.15.0
+numpy==2.4.6
+spacy==3.8.16          # Swap construction (python -m spacy download en_core_web_sm)
+requests==2.34.2
+tqdm==4.70.1
+pandas
+pyarrow
+safetensors
+huggingface_hub
+matplotlib
+tensorboard
+# PISCO / xRAG / ICAE evaluation uses a second environment with transformers==4.48.0 and torch==2.5.1
+# (set PY_PISCO to its python in the shell scripts; PY_TRAIN for the main one).
+# answerability.py / judge.py run Qwen3.6-35B-A3B locally with vllm.
+# LLM question writing and judging (DeepSeek-V4-Pro, Kimi-K2.6, Qwen3.6-35B-A3B) calls an OpenAI-compatible
+# endpoint (DeepInfra); the key is read from ~/.deepinfra_key.
