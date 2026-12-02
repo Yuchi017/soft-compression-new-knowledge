@@ -1,7 +1,9 @@
 # How Does Soft Context Compression Adapt to New Knowledge?
 
+[![arXiv](https://img.shields.io/badge/arXiv-2612.00825-b31b1b.svg)](https://arxiv.org/abs/2612.00825)
+
 Code and test sets for *How Does Soft Context Compression Adapt to New Knowledge? Test-Time Refinement on Top of
-Supervised Training*.
+Supervised Training* (Yu-Chi Lin, Pin-Zu Li, Keng-Chi Liu, Yun-Nung Chen).
 
 - `src/compress/`: the compressor (LoRA on the backbone, `<MEM>` vectors, connector) and generator
 - `scripts/`: data construction, training, test-time refinement, evaluation and analysis, as run for the paper
@@ -82,3 +84,14 @@ Test-set construction:
 Published compressors: `pisco_qa.py`, `pisco_webqa5.py` (PISCO), `xrag_eval.py` (xRAG), `icae_eval.py` (ICAE).
 Most other scripts are the analyses of the paper; each starts with a docstring giving its inputs, outputs and usage,
 and the `pipeline_*.sh` files are the exact command sequences we ran.
+
+## Citation
+
+```bibtex
+@article{lin2026softcompression,
+  title   = {How Does Soft Context Compression Adapt to New Knowledge? Test-Time Refinement on Top of Supervised Training},
+  author  = {Lin, Yu-Chi and Li, Pin-Zu and Liu, Keng-Chi and Chen, Yun-Nung},
+  journal = {arXiv preprint arXiv:2612.00825},
+  year    = {2026}
+}
+```
